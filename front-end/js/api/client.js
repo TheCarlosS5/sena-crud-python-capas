@@ -7,6 +7,8 @@ const DEFAULT_STATUS_TEXT = {
   204: "No Content",
   400: "Bad Request",
   404: "Not Found",
+  413: "Content Too Large",
+  429: "Too Many Requests",
   500: "Internal Server Error",
 };
 
@@ -38,12 +40,16 @@ async function request(path, options = {}) {
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
     const reason = typeof problem?.message === "string" ? " · " + problem.message : "";
+    const retryAfter = response.headers.get("Retry-After") || "";
+    const wait = response.status === 429 && /^[0-9]+$/.test(retryAfter)
+      ? " Espera " + retryAfter + " s antes de volver a intentar."
+      : "";
     throw new HttpError({
       status: response.status,
       statusText,
       method,
       url: "/" + path,
-      message: "HTTP " + response.status + " " + statusText + reason,
+      message: "HTTP " + response.status + " " + statusText + reason + wait,
       fields: problem?.fields,
     });
   }

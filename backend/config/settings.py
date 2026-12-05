@@ -29,6 +29,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "api.limits.ApiLimitsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -84,6 +85,24 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
     r"^http://127\.0\.0\.1:\d+$",
 ]
 CORS_ALLOW_ALL_ORIGINS = False
+CORS_EXPOSE_HEADERS = ["Retry-After"]
+
+def limite_positivo(nombre, predeterminado):
+    value = int(os.getenv(nombre, predeterminado))
+    if value < 1:
+        raise ValueError(f"{nombre} debe ser un entero positivo.")
+    return value
+
+
+API_LIMITS = {
+    "window_seconds": limite_positivo("API_RATE_WINDOW_SECONDS", 60),
+    "reads_per_client": limite_positivo("API_READS_PER_CLIENT", 240),
+    "writes_per_client": limite_positivo("API_WRITES_PER_CLIENT", 120),
+    "reads_global": limite_positivo("API_READS_GLOBAL", 2400),
+    "writes_global": limite_positivo("API_WRITES_GLOBAL", 1200),
+}
+DATA_UPLOAD_MAX_MEMORY_SIZE = limite_positivo("API_MAX_BODY_BYTES", 16384)
+
 
 REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "api.exceptions.custom_exception_handler",

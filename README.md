@@ -1,139 +1,106 @@
-# Sistema de Gestión Académica SENA — Arquitectura por Capas (Python + Django REST)
+# Gestión Académica SENA · Python
 
-Aplicación web completa organizada en tres capas independientes con **Python (Django + Django REST Framework)**, **PostgreSQL en Docker** y un cliente web en **HTML, CSS y JavaScript**.
+Aplicación para registrar, buscar, editar y eliminar aprendices y programas de formación. El cliente web utiliza HTML, CSS y JavaScript. La API está hecha con **Python 3.12, Django y Django REST Framework** y guarda los datos en **PostgreSQL 16**.
 
-- **Repositorio GitHub:** https://github.com/TheCarlosS5/sena-crud-python-capas
-- **Imágenes Docker Hub:** `thecarlos55/sena-python-backend` y `thecarlos55/sena-python-frontend`
+[Versión en Java](https://github.com/TheCarlosS5/sena-crud-capas)
 
----
+[Inicio local](#inicio-local) · [API REST](#api-rest) · [Validaciones](#validaciones) · [Límites de peticiones](#límites-de-peticiones) · [Pruebas](#pruebas) · [Arquitectura](#arquitectura)
 
-## 1. Estructura del Proyecto
+## Inicio local
 
-```text
-sena-crud-python-capas/
-├── .env.example                 # Plantilla de variables de entorno
-├── .env                         # Variables reales locales (ignorado por Git)
-├── .gitignore                   # Excluye .env, .venv/, __pycache__/, .vscode/
-├── docker-compose.yml           # PostgreSQL 16 en puerto 5434 con volumen persistente
-├── docker-compose.hub.yml       # Stack completo desde Docker Hub
-├── README.md
-├── backend/                     # Capa de Lógica y API REST (Django + DRF)
-│   ├── Dockerfile
-│   ├── manage.py
-│   ├── requirements.txt
-│   ├── config/                  # settings.py (.env, PostgreSQL, CORS) y urls.py
-│   └── api/                     # models.py, serializers.py, views.py, urls.py, tests.py
-└── front-end/                   # Capa de Presentación (HTML + CSS + JS)
-    ├── Dockerfile
-    ├── index.html
-    ├── css/
-    └── js/
-```
+Necesitas Git, Docker con Compose y Python 3.12.
 
----
+| Servicio | Dirección local |
+|---|---|
+| Cliente web | [http://localhost:5501](http://localhost:5501) |
+| API REST | `http://localhost:8000` |
+| Comprobación de la API y la base de datos | [`GET /health`](http://localhost:8000/health) |
+| PostgreSQL | `127.0.0.1:5434` |
 
-## 2. Configuración Inicial (`.env`)
-
-**Windows (PowerShell):**
-```powershell
-Copy-Item .env.example .env
-```
-
-**Linux / macOS:**
-```bash
-cp .env.example .env
-```
-
----
-
-## 3. Levantar PostgreSQL en Docker
-
-Desde la raíz del proyecto (`sena-crud-python-capas/`):
+### Preparar el repositorio y la base de datos
 
 ```bash
-docker compose up -d
+git clone https://github.com/TheCarlosS5/sena-crud-python-capas.git
+cd sena-crud-python-capas
 ```
 
-Verificar contenedor corriendo:
+Si aún necesitas un archivo `.env`, copia la plantilla. En PowerShell, usa `Copy-Item .env.example .env`. En Linux o macOS, usa `cp .env.example .env`. En ese archivo, mantén iguales los pares `DB_NAME` y `POSTGRES_DB`, `DB_USER` y `POSTGRES_USER`, `DB_PASSWORD` y `POSTGRES_PASSWORD`. [Plantilla de configuración](./.env.example)
+
+Desde la raíz del repositorio, inicia PostgreSQL y comprueba que el servicio figure como `healthy`.
+
 ```bash
-docker ps --filter "name=sena-postgres-python"
+docker compose up -d --wait postgres
+docker compose ps postgres
 ```
 
----
+### Ejecutar el backend
 
-## 4. Ejecutar el Backend (Django REST)
+**Windows (PowerShell)**
 
-**Windows (PowerShell):**
 ```powershell
 cd backend
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py seed_data
-python manage.py runserver 8000
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py seed_data
+.\.venv\Scripts\python.exe manage.py runserver 8000
 ```
 
-**Linux / macOS:**
+**Linux o macOS**
+
 ```bash
 cd backend
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py seed_data
-python manage.py runserver 8000
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py seed_data
+.venv/bin/python manage.py runserver 8000
 ```
 
-El backend queda activo en `http://localhost:8000`.
+`migrate` aplica las migraciones versionadas. `seed_data` carga datos de ejemplo si las tablas están vacías.
 
----
+### Abrir el cliente web
 
-## 5. Abrir el Cliente Web (Front-End)
+En otra terminal, desde la raíz del repositorio, ejecuta estos comandos y abre `http://localhost:5501` en el navegador. En Linux o macOS puedes usar `python3`. También puedes abrir `front-end/index.html` con Live Server.
 
 ```bash
 cd front-end
-python -m http.server 5501
+python -m http.server 5501 --bind 127.0.0.1
 ```
-Luego abre `http://localhost:5501` en el navegador (o usa **Live Server** de VS Code).
 
----
+### Ejecutar las imágenes publicadas
 
-## 6. Ejecutar Todo desde Docker Hub
+Con `.env` listo, este Compose descarga las imágenes de la API y el cliente web desde Docker Hub. Para usar el código del repositorio, sigue el inicio local. [Compose de Docker Hub](./docker-compose.hub.yml)
 
 ```bash
 docker compose -f docker-compose.hub.yml up -d
+docker compose -f docker-compose.hub.yml ps
 ```
 
----
+Abre el cliente web y verifica `/health` en las direcciones de la tabla. `docker compose -f docker-compose.hub.yml down` detiene ese stack y conserva el volumen de PostgreSQL.
 
-## 7. Endpoints Disponibles
+## API REST
 
-| Método | Ruta | Descripción |
+En las rutas siguientes, reemplaza `{recurso}` por `aprendices` o `programas`. Los identificadores son enteros positivos.
+
+| Método | Ruta | Resultado |
 |---|---|---|
-| `GET` | `/health` | Verifica estado del servidor y conexión con PostgreSQL |
-| `GET` | `/api/aprendices` | Lista todos los aprendices |
-| `GET` | `/api/aprendices/{id}` | Consulta un aprendiz por ID (`404` si no existe) |
-| `GET` | `/api/aprendices/buscar?texto=...` | Búsqueda personalizada (`Q` + `icontains`) por nombre, apellido o documento |
-| `POST` | `/api/aprendices` | Crea un aprendiz (`201 Created`) |
-| `PUT` | `/api/aprendices/{id}` | Actualiza un aprendiz (`200 OK`) |
-| `PATCH` | `/api/aprendices/{id}` | Actualiza solamente los campos enviados (`200 OK`) |
-| `DELETE` | `/api/aprendices/{id}` | Elimina un aprendiz (`200 OK`) |
-| `GET` | `/api/programas` | Lista programas de formación |
-| `GET` | `/api/programas/{id}` | Consulta un programa por ID |
-| `GET` | `/api/programas/buscar?texto=...` | Búsqueda por nombre, código o nivel |
-| `POST` | `/api/programas` | Crea un programa (`201 Created`) |
-| `PUT` | `/api/programas/{id}` | Actualiza un programa (`200 OK`) |
-| `PATCH` | `/api/programas/{id}` | Actualiza solamente los campos enviados (`200 OK`) |
-| `DELETE` | `/api/programas/{id}` | Elimina un programa (`200 OK`) |
+| `GET` | `/health` | `200` con `status: UP` cuando responde PostgreSQL. `500` con `status: DOWN` si falla la comprobación. |
+| `GET` | `/api/{recurso}` | `200` con los registros ordenados por ID. |
+| `GET` | `/api/{recurso}/buscar?texto=…` | `200` con las coincidencias. Una búsqueda vacía devuelve el listado. |
+| `GET` | `/api/{recurso}/{id}` | `200` con el registro. |
+| `POST` | `/api/{recurso}` | `201` con el registro creado y el `id` asignado. |
+| `PUT` | `/api/{recurso}/{id}` | `200` con el registro actualizado a partir de todos los campos obligatorios. |
+| `PATCH` | `/api/{recurso}/{id}` | `200` con el registro actualizado después de aplicar los campos enviados. |
+| `DELETE` | `/api/{recurso}/{id}` | `200` con el mensaje de confirmación y el `id`. |
 
----
+La búsqueda ignora mayúsculas y minúsculas. En aprendices consulta nombres, apellidos, nombre completo y documento. En programas consulta nombre, código y nivel.
 
-## 8. Ejemplos de payload
+### Crear registros
 
-Envía un objeto JSON con `Content-Type: application/json`. La API devuelve `400` si el objeto contiene claves repetidas o campos desconocidos. El `id` es de solo lectura y el servidor lo asigna al crear un registro. Guarda los ejemplos como `programa.json` y `aprendiz.json`.
+Guarda estos dos objetos como archivos UTF-8.
 
-**Crear un programa con `POST /api/programas`**
+**`programa.json`**
 
 ```json
 {
@@ -145,7 +112,7 @@ Envía un objeto JSON con `Content-Type: application/json`. La API devuelve `400
 }
 ```
 
-**Crear un aprendiz con `POST /api/aprendices`**
+**`aprendiz.json`**
 
 ```json
 {
@@ -160,21 +127,49 @@ Envía un objeto JSON con `Content-Type: application/json`. La API devuelve `400
 }
 ```
 
-Desde la carpeta donde guardaste los archivos, ejecuta estos comandos. En Windows, usa `curl.exe`.
+Ejecuta los comandos desde la carpeta donde guardaste los archivos. En PowerShell, usa `curl.exe` en lugar de `curl`.
 
 ```bash
-curl -i -X POST http://localhost:8000/api/programas -H "Content-Type: application/json" --data-binary @programa.json
-curl -i -X POST http://localhost:8000/api/aprendices -H "Content-Type: application/json" --data-binary @aprendiz.json
+curl -i http://localhost:8000/health
+curl -i -X POST http://localhost:8000/api/programas -H "Content-Type: application/json" --data-binary "@programa.json"
+curl -i -X POST http://localhost:8000/api/aprendices -H "Content-Type: application/json" --data-binary "@aprendiz.json"
+curl --get http://localhost:8000/api/programas/buscar --data-urlencode "texto=software"
 ```
 
-Las altas devuelven `201` con el registro y su `id`. Usa el identificador devuelto para consultar, editar o eliminar el recurso. `PUT` recibe todos los campos obligatorios. `PATCH` acepta solo los campos que quieras editar. Por ejemplo, para `PATCH /api/programas/{id}` puedes enviar `{"duracion": 36, "estado": false}`. Si omites el estado al crear un registro, el programa queda en `true` y el aprendiz en `Activo`. En las actualizaciones, el estado que omitas conserva su valor.
+### Consultar y editar el programa creado
 
-| Recurso | Validaciones principales |
+Guarda este objeto como `cambio-programa.json`. Sustituye `123` por el `id` que devolvió el `POST /api/programas`.
+
+```json
+{
+  "duracion": 36,
+  "estado": false
+}
+```
+
+```bash
+curl -i http://localhost:8000/api/programas/123
+curl -i -X PATCH http://localhost:8000/api/programas/123 -H "Content-Type: application/json" --data-binary "@cambio-programa.json"
+```
+
+## Validaciones
+
+| Campo | Regla |
 |---|---|
-| Programas | Nombre de 4 a 120 caracteres, código único de 2 a 20 dígitos, nivel en `Tecnólogo`, `Técnico`, `Especialización` o `Curso Corto`, duración entera de 1 a 48 meses y estado booleano. |
-| Aprendices | Documento único de 5 a 15 dígitos, nombres y apellidos de 2 a 60 caracteres, correo único sin distinguir mayúsculas de hasta 150 caracteres, teléfono de 7 a 15 dígitos con `+` opcional, fecha `AAAA-MM-DD` para edades de 14 a 120 años en Colombia, ciudad de 2 a 60 caracteres y estado `Activo` o `Inactivo`. |
+| Nombre del programa | Entre 4 y 120 caracteres. Comienza por letra o número. |
+| Código del programa | Texto de 2 a 20 dígitos, único. |
+| Nivel | `Tecnólogo`, `Técnico`, `Especialización` o `Curso Corto`. |
+| Duración | Entero de 1 a 48 meses. |
+| Documento | Texto de 5 a 15 dígitos, único y con al menos un dígito distinto de cero. |
+| Nombres y apellidos | De 2 a 60 caracteres por campo. Admiten letras separadas por espacios, guiones o apóstrofos. |
+| Correo | Formato de correo válido, máximo 150 caracteres y único sin distinguir mayúsculas. |
+| Teléfono | Texto de 7 a 15 dígitos, con `+` opcional y algún dígito distinto de cero. |
+| Fecha de nacimiento | Formato `AAAA-MM-DD` y edad entre 14 y 120 años según la fecha de Colombia. |
+| Ciudad | Entre 2 y 60 caracteres. Comienza por una letra. |
 
-El documento y el teléfono deben contener algún dígito distinto de cero. Envía el documento, el código y el teléfono como texto para conservar los ceros iniciales. Los errores de validación o duplicados devuelven `400` con `message` y, cuando corresponde, `fields`. Un identificador válido sin registro devuelve `404`.
+El `estado` del programa es booleano y el del aprendiz admite `Activo` o `Inactivo`. Al crear un registro, puedes omitirlo para usar `true` o `Activo`, respectivamente. En un `PUT` o `PATCH`, el estado omitido conserva su valor.
+
+La API devuelve `400` para datos inválidos, claves repetidas, campos desconocidos o valores duplicados. Devuelve `404` cuando el ID es válido y el registro no existe. Los errores incluyen `message` y, cuando corresponde, un objeto `fields`. Por ejemplo, un correo duplicado devuelve este cuerpo.
 
 ```json
 {
@@ -185,41 +180,89 @@ El documento y el teléfono deben contener algún dígito distinto de cero. Env�
 }
 ```
 
----
+## Límites de peticiones
 
-## 9. Pruebas automatizadas y de carga
+Los límites se aplican a `/api/**`. Cada petición debe caber en la cuota de su cliente y en la cuota global de su grupo, tanto para listar y buscar como para escribir. Los intentos admitidos también consumen cuota cuando terminan en un error de validación.
 
-Con PostgreSQL activo y el entorno virtual instalado como en la sección 4, ejecuta desde `backend/`:
+| Variable en `.env` | Valor inicial | Medida |
+|---|---:|---|
+| `API_RATE_WINDOW_SECONDS` | 60 | Segundos por ventana fija. |
+| `API_READS_PER_CLIENT` | 240 | Consultas `GET` y `HEAD` por IP y ventana. |
+| `API_WRITES_PER_CLIENT` | 120 | Escrituras por IP y ventana. |
+| `API_READS_GLOBAL` | 2.400 | Consultas de todos los clientes por ventana. |
+| `API_WRITES_GLOBAL` | 1.200 | Escrituras de todos los clientes por ventana. |
+| `API_MAX_BODY_BYTES` | 16.384 | Tamaño máximo del cuerpo en bytes. |
 
-```bash
-python manage.py test -v 2
-python manage.py makemigrations --check --dry-run
-```
+`/health` y `OPTIONS` quedan fuera de las cuotas. Cada proceso mantiene sus propios contadores en memoria y usa la dirección de la conexión. Si colocas un proxy delante de la API, las conexiones que lleguen desde la misma IP del proxy comparten cuota. Un reinicio reinicia los contadores.
 
-Django crea y elimina una base temporal para la suite. El usuario de PostgreSQL configurado para las pruebas requiere permiso para crear esa base.
+Si se agota una cuota, la API devuelve `429 Too Many Requests` y `Retry-After` indica cuántos segundos faltan para la siguiente ventana. El cliente web muestra esa espera. Un cuerpo demasiado grande recibe `413` y un término de búsqueda de más de 200 caracteres recibe `400` con el campo `texto`.
 
-Las pruebas cubren el CRUD de ambos recursos, la búsqueda, los límites, los tipos JSON, las actualizaciones parciales, la unicidad de los correos en PostgreSQL y el acceso del cliente web por CORS.
+## Pruebas
 
-Para la carga, usa Waitress con una base PostgreSQL desechable. Con el entorno virtual activo, las dependencias instaladas y las migraciones aplicadas, ejecuta desde `backend/`:
+### Suite automatizada
+
+Con PostgreSQL activo y las dependencias instaladas, ejecuta desde `backend/`.
 
 ```powershell
+.\.venv\Scripts\python.exe manage.py test -v 2
+.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
+```
+
+En Linux o macOS usa `.venv/bin/python` para ambos comandos. Django crea una base temporal para las 20 pruebas y la elimina al terminar. El usuario configurado para PostgreSQL necesita permiso para crear esa base. [Pruebas de Python](./backend/api/tests.py)
+
+La suite cubre ambos recursos, la búsqueda, los límites de campos, las actualizaciones parciales y los errores HTTP. Las pruebas de límites cubren cuotas, solicitudes simultáneas, tamaño del cuerpo y el encabezado `Retry-After`. La suite también comprueba la unicidad del correo en PostgreSQL y el acceso del cliente web local por CORS.
+
+### Carga HTTP
+
+En una terminal nueva de PowerShell, crea un PostgreSQL desechable y espera a que `pg_isready` muestre `accepting connections`.
+
+```powershell
+docker run --rm --name sena-estres-python -e POSTGRES_DB=sena_estres -e POSTGRES_USER=sena_pruebas -e POSTGRES_PASSWORD=local_pruebas -p 127.0.0.1:5544:5432 -d postgres:16-alpine
+docker exec sena-estres-python pg_isready -h 127.0.0.1 -U sena_pruebas -d sena_estres
+```
+
+En la misma terminal, desde la raíz del repositorio, arranca una instancia de prueba con esa base.
+
+```powershell
+cd backend
+$env:DB_HOST = "127.0.0.1"
+$env:DB_PORT = "5544"
+$env:DB_NAME = "sena_estres"
+$env:DB_USER = "sena_pruebas"
+$env:DB_PASSWORD = "local_pruebas"
+# Cuotas para la instancia temporal de carga
+$env:API_RATE_WINDOW_SECONDS = "60"
+$env:API_READS_PER_CLIENT = "15000"
+$env:API_WRITES_PER_CLIENT = "15000"
+$env:API_READS_GLOBAL = "20000"
+$env:API_WRITES_GLOBAL = "20000"
 $env:DB_CONN_MAX_AGE = "60"
 $env:DEBUG = "False"
-waitress-serve --listen=127.0.0.1:8000 --threads=12 config.wsgi:application
+.\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\waitress-serve.exe --listen=127.0.0.1:18000 --threads=12 config.wsgi:application
 ```
 
-En Linux o macOS, configura las mismas variables con `export DB_CONN_MAX_AGE=60 DEBUG=False`. Usa `runserver` para desarrollo interactivo y Waitress para reproducir la carga. [Documentación de Waitress](https://docs.pylonsproject.org/projects/waitress/en/latest/runner.html)
-
-En otra terminal, ejecuta desde la raíz del repositorio:
+En Linux o macOS, define las mismas variables con `export` y usa `.venv/bin/python` y `.venv/bin/waitress-serve`. Usa Waitress para la carga y reserva `runserver` para desarrollo. Cuando `http://127.0.0.1:18000/health` devuelva `UP`, abre otra terminal y ejecuta desde la raíz del repositorio.
 
 ```bash
-python prueba_estres.py --puerto 8000 --ciclos 1200 --trabajadores 48
+python prueba_estres.py --puerto 18000 --ciclos 500 --trabajadores 32
 ```
 
-Cada ciclo crea, consulta, busca, actualiza y elimina un registro sintético. El script comprueba rechazos esperados, altas simultáneas con datos duplicados y dos cambios concurrentes al mismo registro. Al terminar informa códigos HTTP, latencias p50/p95/p99 y fallos. Solo conecta a `127.0.0.1` e intenta limpiar los registros que creó.
+El script crea, consulta, busca, actualiza y elimina registros sintéticos. Comprueba altas duplicadas y cambios simultáneos al mismo registro, e informa los códigos HTTP, los fallos y las latencias. Al terminar, detén la API con `Ctrl+C` y ejecuta `docker stop sena-estres-python` para retirar el contenedor temporal. Cierra la terminal de la API para descartar sus variables de entorno. [Script de carga](./prueba_estres.py)
 
-La suite actual tiene 15 pruebas automatizadas. La primera ejecución de carga con Waitress y PostgreSQL 16 procesó 9.754 solicitudes en 105,00 s con 48 trabajadores y cero fallos. El percentil 95 fue de 1.209,9 ms en ese equipo.
+Resultados de carga medidos antes de agregar las cuotas con PostgreSQL 16 y Waitress. El p95 indica el tiempo dentro del que respondió el 95 % de las solicitudes. Usa `--ciclos 1200 --trabajadores 48` para repetir la configuración de la primera fila.
 
-En la segunda revisión, 32 trabajadores completaron 4.106 solicitudes con cero fallos y un percentil 95 de 799,9 ms.
+| Trabajadores | Solicitudes HTTP | Fallos | p95 |
+|---:|---:|---:|---:|
+| 48 | 9.754 | 0 | 1.209,9 ms |
+| 32 | 4.106 | 0 | 799,9 ms |
 
-La migración `0002_correo_unico_sin_mayusculas` crea un índice único para el correo sin distinguir mayúsculas. Si una base antigua contiene correos duplicados que solo difieren en mayúsculas, concilia esos registros antes de aplicar la migración.
+## Arquitectura
+
+| Capa | Código | Responsabilidad |
+|---|---|---|
+| Presentación | [`front-end/`](./front-end) | HTML, CSS y JavaScript. Los formularios consumen la API por HTTP. |
+| Aplicación | [`urls.py`](./backend/api/urls.py), [`views.py`](./backend/api/views.py) y [`serializers.py`](./backend/api/serializers.py) | Rutas REST, validación y operaciones CRUD con Django REST Framework. |
+| Datos | [`models.py`](./backend/api/models.py) y [`migrations/`](./backend/api/migrations) | Modelos del ORM y cambios versionados del esquema de PostgreSQL. |
+
+La migración `0002_correo_unico_sin_mayusculas` crea un índice sobre `LOWER(correo)`. Si actualizas una base antigua, resuelve los duplicados que solo difieran en mayúsculas antes de aplicar esa migración.
