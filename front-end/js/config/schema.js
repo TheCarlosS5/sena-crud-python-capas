@@ -33,9 +33,9 @@ const documentField = field("documento", "Documento", "text", {
   inputMode: "numeric", placeholder: "1001234567",
 });
 
-function emailField(label, placeholder) {
+function emailField(label, placeholder, maxLength = 254) {
   return field("correo", label, "email", {
-    minLength: 5, maxLength: 254, span: 2, placeholder,
+    minLength: 5, maxLength, span: 2, placeholder,
     uniqueMessage: "Este correo ya está registrado.",
   });
 }
@@ -92,7 +92,7 @@ export const RECORD_FIELDS = {
       patternMessage: "Usa de 7 a 15 dígitos y evita números compuestos solo de ceros. El prefijo + es opcional.",
       inputMode: "tel", placeholder: "3001234567",
     }),
-    emailField("Correo electrónico", "aprendiz@example.com"),
+    emailField("Correo electrónico", "aprendiz@example.com", 150),
     dateField("fechaNacimiento", "Fecha de nacimiento", {
       help: "Edad permitida en esta práctica: de 14 a 120 años.",
     }),

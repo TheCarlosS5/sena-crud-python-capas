@@ -1,13 +1,29 @@
+import logging
+import re
 from datetime import datetime, timezone
-from django.db import connection
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Q, Value
 from django.db.models.functions import Concat
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from .models import Aprendiz, Programa
 from .serializers import AprendizSerializer, ProgramaSerializer
+from .validation import normalizar_texto
+
+logger = logging.getLogger(__name__)
+
+
+def obtener_id(pk):
+    if not re.fullmatch(r"[0-9]{1,19}", pk) or not 0 < int(pk) <= 2**63 - 1:
+        raise ValidationError("El identificador enviado en la URL no es válido.")
+    return int(pk)
+
+
+def texto_busqueda(request):
+    return normalizar_texto(request.query_params.get("texto", ""))
 
 
 @api_view(["GET"])
@@ -26,11 +42,12 @@ def health_check(request):
                 "timestamp": timestamp,
             }
         )
-    except Exception as exc:
+    except DatabaseError:
+        logger.exception("La verificación de PostgreSQL falló.")
         return Response(
             {
                 "status": "DOWN",
-                "message": f"No hay conexión con PostgreSQL: {exc}",
+                "message": "No hay conexión con PostgreSQL.",
                 "timestamp": timestamp,
             },
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -55,7 +72,7 @@ def aprendices_list(request):
 @api_view(["GET"])
 def aprendices_buscar(request):
     """Busca aprendices por nombre, apellido, nombre completo o documento."""
-    texto = (request.query_params.get("texto") or "").strip()
+    texto = texto_busqueda(request)
     if not texto:
         aprendices = Aprendiz.objects.all().order_by("id")
     else:
@@ -75,9 +92,12 @@ def aprendices_buscar(request):
 
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
+@transaction.atomic
 def aprendices_detail(request, pk):
     """Consulta, actualiza o elimina un aprendiz por su ID."""
-    aprendiz = get_object_or_404(Aprendiz, pk=pk)
+    pk = obtener_id(pk)
+    registros = Aprendiz.objects if request.method == "GET" else Aprendiz.objects.select_for_update()
+    aprendiz = get_object_or_404(registros, pk=pk)
 
     if request.method == "GET":
         return Response(AprendizSerializer(aprendiz).data)
@@ -114,7 +134,7 @@ def programas_list(request):
 @api_view(["GET"])
 def programas_buscar(request):
     """Busca programas por nombre, código o nivel."""
-    texto = (request.query_params.get("texto") or "").strip()
+    texto = texto_busqueda(request)
     if not texto:
         programas = Programa.objects.all().order_by("id")
     else:
@@ -127,9 +147,12 @@ def programas_buscar(request):
 
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
+@transaction.atomic
 def programas_detail(request, pk):
     """Consulta, actualiza o elimina un programa por su ID."""
-    programa = get_object_or_404(Programa, pk=pk)
+    pk = obtener_id(pk)
+    registros = Programa.objects if request.method == "GET" else Programa.objects.select_for_update()
+    programa = get_object_or_404(registros, pk=pk)
 
     if request.method == "GET":
         return Response(ProgramaSerializer(programa).data)
