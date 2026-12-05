@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from django.db import connection
 from django.db.models import Q, Value
 from django.db.models.functions import Concat
+from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -11,6 +12,7 @@ from .serializers import AprendizSerializer, ProgramaSerializer
 
 @api_view(["GET"])
 def health_check(request):
+    """Verifica que el backend y PostgreSQL estén respondiendo."""
     timestamp = datetime.now(timezone.utc).isoformat()
     try:
         with connection.cursor() as cursor:
@@ -22,8 +24,7 @@ def health_check(request):
                 "servicio": "Backend Django REST - Gestión Académica SENA",
                 "baseDeDatos": "PostgreSQL conectado",
                 "timestamp": timestamp,
-            },
-            status=status.HTTP_200_OK,
+            }
         )
     except Exception as exc:
         return Response(
@@ -36,63 +37,29 @@ def health_check(request):
         )
 
 
-def _handle_collection(request, model, serializer_cls):
-    if request.method == "GET":
-        items = model.objects.all().order_by("id")
-        return Response(serializer_cls(items, many=True).data, status=status.HTTP_200_OK)
+# ==================== APRENDICES ====================
 
-    serializer = serializer_cls(data=request.data)
-    if not serializer.is_valid():
-        return _validation_error_response(serializer.errors)
+@api_view(["GET", "POST"])
+def aprendices_list(request):
+    """Lista todos los aprendices o crea uno nuevo."""
+    if request.method == "GET":
+        aprendices = Aprendiz.objects.all().order_by("id")
+        return Response(AprendizSerializer(aprendices, many=True).data)
+
+    serializer = AprendizSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
     serializer.save()
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
-def _handle_detail(request, model, serializer_cls, pk, not_found_msg, deleted_msg):
-    try:
-        record = model.objects.get(pk=pk)
-    except (model.DoesNotExist, ValueError):
-        return Response({"message": not_found_msg}, status=status.HTTP_404_NOT_FOUND)
-
-    if request.method == "GET":
-        return Response(serializer_cls(record).data, status=status.HTTP_200_OK)
-
-    if request.method in ("PUT", "PATCH"):
-        partial = request.method == "PATCH"
-        serializer = serializer_cls(record, data=request.data, partial=partial)
-        if not serializer.is_valid():
-            return _validation_error_response(serializer.errors)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_200_OK)
-
-    record.delete()
-    return Response({"message": deleted_msg, "id": pk}, status=status.HTTP_200_OK)
-
-
-def _validation_error_response(errors):
-    fields = {
-        key: (str(val[0]) if isinstance(val, list) and val else str(val))
-        for key, val in errors.items()
-    }
-    first_message = next(iter(fields.values()), "Datos inválidos.")
-    return Response(
-        {"message": first_message, "fields": fields},
-        status=status.HTTP_400_BAD_REQUEST,
-    )
-
-
-@api_view(["GET", "POST"])
-def aprendices_list(request):
-    return _handle_collection(request, Aprendiz, AprendizSerializer)
-
-
 @api_view(["GET"])
 def aprendices_buscar(request):
+    """Busca aprendices por nombre, apellido, nombre completo o documento."""
     texto = (request.query_params.get("texto") or "").strip()
     if not texto:
-        items = Aprendiz.objects.all().order_by("id")
+        aprendices = Aprendiz.objects.all().order_by("id")
     else:
-        items = (
+        aprendices = (
             Aprendiz.objects.annotate(
                 nombre_completo=Concat("nombres", Value(" "), "apellidos")
             )
@@ -104,47 +71,78 @@ def aprendices_buscar(request):
             )
             .order_by("id")
         )
-    return Response(AprendizSerializer(items, many=True).data, status=status.HTTP_200_OK)
+    return Response(AprendizSerializer(aprendices, many=True).data)
 
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 def aprendices_detail(request, pk):
-    return _handle_detail(
-        request,
-        Aprendiz,
-        AprendizSerializer,
-        pk,
-        f"No se encontró el aprendiz con id {pk}.",
-        "Aprendiz eliminado correctamente.",
-    )
+    """Consulta, actualiza o elimina un aprendiz por su ID."""
+    aprendiz = get_object_or_404(Aprendiz, pk=pk)
 
+    if request.method == "GET":
+        return Response(AprendizSerializer(aprendiz).data)
+
+    if request.method in ("PUT", "PATCH"):
+        serializer = AprendizSerializer(
+            aprendiz,
+            data=request.data,
+            partial=(request.method == "PATCH"),
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    aprendiz.delete()
+    return Response({"message": "Aprendiz eliminado correctamente.", "id": pk})
+
+
+# ==================== PROGRAMAS ====================
 
 @api_view(["GET", "POST"])
 def programas_list(request):
-    return _handle_collection(request, Programa, ProgramaSerializer)
+    """Lista todos los programas o crea uno nuevo."""
+    if request.method == "GET":
+        programas = Programa.objects.all().order_by("id")
+        return Response(ProgramaSerializer(programas, many=True).data)
+
+    serializer = ProgramaSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET"])
 def programas_buscar(request):
+    """Busca programas por nombre, código o nivel."""
     texto = (request.query_params.get("texto") or "").strip()
     if not texto:
-        items = Programa.objects.all().order_by("id")
+        programas = Programa.objects.all().order_by("id")
     else:
-        items = Programa.objects.filter(
+        programas = Programa.objects.filter(
             Q(nombre__icontains=texto)
             | Q(codigo__icontains=texto)
             | Q(nivel__icontains=texto)
         ).order_by("id")
-    return Response(ProgramaSerializer(items, many=True).data, status=status.HTTP_200_OK)
+    return Response(ProgramaSerializer(programas, many=True).data)
 
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 def programas_detail(request, pk):
-    return _handle_detail(
-        request,
-        Programa,
-        ProgramaSerializer,
-        pk,
-        f"No se encontró el programa con id {pk}.",
-        "Programa eliminado correctamente.",
-    )
+    """Consulta, actualiza o elimina un programa por su ID."""
+    programa = get_object_or_404(Programa, pk=pk)
+
+    if request.method == "GET":
+        return Response(ProgramaSerializer(programa).data)
+
+    if request.method in ("PUT", "PATCH"):
+        serializer = ProgramaSerializer(
+            programa,
+            data=request.data,
+            partial=(request.method == "PATCH"),
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    programa.delete()
+    return Response({"message": "Programa eliminado correctamente.", "id": pk})
