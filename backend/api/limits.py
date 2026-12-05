@@ -1,5 +1,5 @@
 from math import ceil
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 
 from django.conf import settings
@@ -33,22 +33,23 @@ class ApiRateLimiter:
     def __init__(self, limits, clock=monotonic):
         self.clock = clock
         self.window = limits["window_seconds"]
-        self.reads = Quota(limits["reads_per_client"], limits["reads_global"])
-        self.writes = Quota(limits["writes_per_client"], limits["writes_global"])
+        self.quotas = {
+            group: Quota(limits[f"{group}_per_client"], limits[f"{group}_global"])
+            for group in ("reads", "writes", "health")
+        }
         self.window_start = clock()
         self.lock = Lock()
 
-    def retry_after(self, client, write):
+    def retry_after(self, client, group):
         with self.lock:
             now = self.clock()
             elapsed = now - self.window_start
             if elapsed >= self.window:
                 self.window_start = now
                 elapsed = 0
-                self.reads.reset()
-                self.writes.reset()
-            quota = self.writes if write else self.reads
-            return 0 if quota.admit(client) else max(1, ceil(self.window - elapsed))
+                for quota in self.quotas.values():
+                    quota.reset()
+            return 0 if self.quotas[group].admit(client) else max(1, ceil(self.window - elapsed))
 
 
 class ApiLimitsMiddleware:
@@ -56,13 +57,19 @@ class ApiLimitsMiddleware:
         self.get_response = get_response
         self.limiter = ApiRateLimiter(settings.API_LIMITS)
         self.max_bytes = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
+        self.active = BoundedSemaphore(settings.API_LIMITS["max_in_flight"])
+        self.health_slots = BoundedSemaphore(2)
 
     def __call__(self, request):
-        if not request.path_info.startswith("/api/") or request.method == "OPTIONS":
+        health = request.path_info == "/health"
+        if request.method == "OPTIONS" or not (health or request.path_info.startswith("/api/")):
             return self.get_response(request)
 
-        write = request.method not in {"GET", "HEAD"}
-        retry_after = self.limiter.retry_after(request.META.get("REMOTE_ADDR", ""), write)
+        group = "reads" if request.method in {"GET", "HEAD"} else "writes"
+        if health:
+            group = "health"
+
+        retry_after = self.limiter.retry_after(request.META.get("REMOTE_ADDR", ""), group)
         if retry_after:
             return JsonResponse(
                 {"message": "Límite de peticiones alcanzado."},
@@ -76,6 +83,20 @@ class ApiLimitsMiddleware:
             return JsonResponse({"message": "El tamaño declarado de la solicitud no es válido."}, status=400)
         if length > self.max_bytes:
             return JsonResponse({"message": BODY_TOO_LARGE}, status=413)
+
+        slots = self.health_slots if health else self.active
+        if not slots.acquire(blocking=False):
+            return JsonResponse(
+                {"message": "La API está temporalmente ocupada."},
+                status=503,
+                headers={"Retry-After": "1", "Cache-Control": "no-store"},
+            )
+        try:
+            return self.process(request)
+        finally:
+            slots.release()
+
+    def process(self, request):
         if request.method in {"POST", "PUT", "PATCH"}:
             try:
                 if len(request.body) > self.max_bytes:

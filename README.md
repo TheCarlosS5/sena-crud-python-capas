@@ -116,8 +116,8 @@ En las rutas siguientes, reemplaza `{recurso}` por `aprendices` o `programas`. L
 | Método | Ruta | Resultado |
 |---|---|---|
 | `GET` | `/health` | `200` con `status: UP` cuando responde PostgreSQL. `500` con `status: DOWN` si falla la comprobación. |
-| `GET` | `/api/{recurso}` | `200` con los registros ordenados por ID. |
-| `GET` | `/api/{recurso}/buscar?texto=…` | `200` con las coincidencias. Una búsqueda vacía devuelve el listado. |
+| `GET` | `/api/{recurso}` | `200` con una página de registros ordenados por ID. |
+| `GET` | `/api/{recurso}/buscar?texto=…` | `200` con una página de coincidencias. Una búsqueda vacía devuelve una página del listado. |
 | `GET` | `/api/{recurso}/{id}` | `200` con el registro. |
 | `POST` | `/api/{recurso}` | `201` con el registro creado y el `id` asignado. |
 | `PUT` | `/api/{recurso}/{id}` | `200` con el registro actualizado a partir de todos los campos obligatorios. |
@@ -125,6 +125,10 @@ En las rutas siguientes, reemplaza `{recurso}` por `aprendices` o `programas`. L
 | `DELETE` | `/api/{recurso}/{id}` | `200` con el mensaje de confirmación y el `id`. |
 
 La búsqueda ignora mayúsculas y minúsculas. En aprendices consulta nombres, apellidos, nombre completo y documento. En programas consulta nombre, código y nivel.
+
+### Recorrer listados y búsquedas
+
+Cada respuesta devuelve un arreglo de hasta 100 registros. Puedes pedir una página menor con `limite` entre 1 y 100. Si quedan resultados, la API devuelve el encabezado `X-Siguiente-Id`. Envía ese valor como `despuesDe` en la siguiente petición y conserva `texto` si estabas buscando. El cliente web sigue ese cursor automáticamente.
 
 ### Crear registros
 
@@ -212,7 +216,7 @@ La API devuelve `400` para datos inválidos, claves repetidas, campos desconocid
 
 ## Límites de peticiones
 
-Los límites se aplican a `/api/**`. Cada petición debe caber en la cuota de su cliente y en la cuota global de su grupo, tanto para listar y buscar como para escribir. Los intentos admitidos también consumen cuota cuando terminan en un error de validación.
+Las cuotas del CRUD se aplican a `/api/**`. Cada petición debe caber en la cuota de su cliente y en la cuota global de su grupo, tanto para listar y buscar como para escribir. Los intentos admitidos también consumen cuota cuando terminan en un error de validación.
 
 | Variable en `.env` | Valor inicial | Medida |
 |---|---:|---|
@@ -222,10 +226,13 @@ Los límites se aplican a `/api/**`. Cada petición debe caber en la cuota de su
 | `API_READS_GLOBAL` | 2.400 | Consultas de todos los clientes por ventana. |
 | `API_WRITES_GLOBAL` | 1.200 | Escrituras de todos los clientes por ventana. |
 | `API_MAX_BODY_BYTES` | 16.384 | Tamaño máximo del cuerpo en bytes. |
+| `API_HEALTH_PER_CLIENT` | 60 | Consultas a `/health` por IP y ventana. |
+| `API_HEALTH_GLOBAL` | 120 | Consultas a `/health` de todos los clientes por ventana. |
+| `API_MAX_IN_FLIGHT` | 24 | Peticiones CRUD que el backend procesa a la vez. |
 
-`/health` y `OPTIONS` quedan fuera de las cuotas. Cada proceso mantiene sus propios contadores en memoria y usa la dirección de la conexión. Si colocas un proxy delante de la API, las conexiones que lleguen desde la misma IP del proxy comparten cuota. Un reinicio reinicia los contadores.
+`/health` dispone de cuotas y cupos de concurrencia independientes. `OPTIONS` conserva el acceso para las comprobaciones CORS del navegador. Cada proceso mantiene sus contadores en memoria y utiliza la dirección de la conexión. Si colocas un proxy delante de la API, las conexiones que lleguen desde la misma IP del proxy comparten cuota. Un reinicio reinicia los contadores.
 
-Si se agota una cuota, la API devuelve `429 Too Many Requests` y `Retry-After` indica cuántos segundos faltan para la siguiente ventana. El cliente web muestra esa espera. Un cuerpo demasiado grande recibe `413` y un término de búsqueda de más de 200 caracteres recibe `400` con el campo `texto`.
+Si se agota una cuota, la API devuelve `429 Too Many Requests` y `Retry-After` indica cuántos segundos faltan para la siguiente ventana. El cliente web muestra esa espera. Un cuerpo demasiado grande recibe `413` y un término de búsqueda de más de 200 caracteres recibe `400` con el campo `texto`. Al agotar los cupos simultáneos se devuelve `503` con `Retry-After`. `/health` dispone de dos cupos propios. El backend aplica a sus sesiones de PostgreSQL un tiempo máximo de 5 s por sentencia y 2 s para esperar un bloqueo. Estas medidas también se aplican al ejecutar la API directamente.
 
 ## Pruebas
 
@@ -238,7 +245,7 @@ Con PostgreSQL activo y las dependencias instaladas, ejecuta desde `backend/`.
 .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 ```
 
-En Linux o macOS usa `.venv/bin/python` para ambos comandos. Django crea una base temporal para las 20 pruebas y la elimina al terminar. El usuario configurado para PostgreSQL necesita permiso para crear esa base. [Pruebas de Python](./backend/api/tests.py)
+En Linux o macOS usa `.venv/bin/python` para ambos comandos. Django crea una base temporal para las 23 pruebas y la elimina al terminar. El usuario configurado para PostgreSQL necesita permiso para crear esa base. [Pruebas de Python](./backend/api/tests.py)
 
 La suite cubre ambos recursos, la búsqueda, los límites de campos, las actualizaciones parciales y los errores HTTP. Las pruebas de límites cubren cuotas, solicitudes simultáneas, tamaño del cuerpo y el encabezado `Retry-After`. La suite también comprueba la unicidad del correo en PostgreSQL y el acceso del cliente web local por CORS.
 
@@ -268,6 +275,7 @@ $env:API_READS_PER_CLIENT = "15000"
 $env:API_WRITES_PER_CLIENT = "15000"
 $env:API_READS_GLOBAL = "20000"
 $env:API_WRITES_GLOBAL = "20000"
+$env:API_MAX_IN_FLIGHT = "48"
 $env:DB_CONN_MAX_AGE = "60"
 $env:DEBUG = "False"
 .\.venv\Scripts\python.exe manage.py migrate

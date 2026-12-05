@@ -10,6 +10,7 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from .models import Aprendiz, Programa
+from .pagination import page_records
 from .serializers import AprendizSerializer, ProgramaSerializer
 from .validation import normalizar_texto
 
@@ -62,10 +63,9 @@ def health_check(request):
 
 @api_view(["GET", "POST"])
 def aprendices_list(request):
-    """Lista todos los aprendices o crea uno nuevo."""
+    """Lista una página de aprendices o crea uno nuevo."""
     if request.method == "GET":
-        aprendices = Aprendiz.objects.all().order_by("id")
-        return Response(AprendizSerializer(aprendices, many=True).data)
+        return page_records(request, Aprendiz.objects.all(), AprendizSerializer)
 
     serializer = AprendizSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -77,22 +77,17 @@ def aprendices_list(request):
 def aprendices_buscar(request):
     """Busca aprendices por nombre, apellido, nombre completo o documento."""
     texto = texto_busqueda(request)
-    if not texto:
-        aprendices = Aprendiz.objects.all().order_by("id")
-    else:
-        aprendices = (
-            Aprendiz.objects.annotate(
-                nombre_completo=Concat("nombres", Value(" "), "apellidos")
-            )
-            .filter(
-                Q(nombres__icontains=texto)
-                | Q(apellidos__icontains=texto)
-                | Q(nombre_completo__icontains=texto)
-                | Q(documento__icontains=texto)
-            )
-            .order_by("id")
+    aprendices = Aprendiz.objects.all()
+    if texto:
+        aprendices = aprendices.annotate(
+            nombre_completo=Concat("nombres", Value(" "), "apellidos")
+        ).filter(
+            Q(nombres__icontains=texto)
+            | Q(apellidos__icontains=texto)
+            | Q(nombre_completo__icontains=texto)
+            | Q(documento__icontains=texto)
         )
-    return Response(AprendizSerializer(aprendices, many=True).data)
+    return page_records(request, aprendices, AprendizSerializer)
 
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
@@ -124,10 +119,9 @@ def aprendices_detail(request, pk):
 
 @api_view(["GET", "POST"])
 def programas_list(request):
-    """Lista todos los programas o crea uno nuevo."""
+    """Lista una página de programas o crea uno nuevo."""
     if request.method == "GET":
-        programas = Programa.objects.all().order_by("id")
-        return Response(ProgramaSerializer(programas, many=True).data)
+        return page_records(request, Programa.objects.all(), ProgramaSerializer)
 
     serializer = ProgramaSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -139,15 +133,14 @@ def programas_list(request):
 def programas_buscar(request):
     """Busca programas por nombre, código o nivel."""
     texto = texto_busqueda(request)
-    if not texto:
-        programas = Programa.objects.all().order_by("id")
-    else:
-        programas = Programa.objects.filter(
+    programas = Programa.objects.all()
+    if texto:
+        programas = programas.filter(
             Q(nombre__icontains=texto)
             | Q(codigo__icontains=texto)
             | Q(nivel__icontains=texto)
-        ).order_by("id")
-    return Response(ProgramaSerializer(programas, many=True).data)
+        )
+    return page_records(request, programas, ProgramaSerializer)
 
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
