@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class Programa(models.Model):
@@ -29,6 +30,7 @@ class Aprendiz(models.Model):
     class Meta:
         db_table = "aprendices"
         ordering = ["id"]
+        constraints = [models.UniqueConstraint(Lower("correo"), name="aprendices_correo_ci_uniq")]
 
     def __str__(self):
         return f"{self.documento} - {self.nombres} {self.apellidos}"
