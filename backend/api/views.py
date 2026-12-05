@@ -14,6 +14,7 @@ from .serializers import AprendizSerializer, ProgramaSerializer
 from .validation import normalizar_texto
 
 logger = logging.getLogger(__name__)
+MAX_SEARCH_CHARS = 200
 
 
 def obtener_id(pk):
@@ -23,7 +24,10 @@ def obtener_id(pk):
 
 
 def texto_busqueda(request):
-    return normalizar_texto(request.query_params.get("texto", ""))
+    texto = normalizar_texto(request.query_params.get("texto", ""))
+    if len(texto) > MAX_SEARCH_CHARS:
+        raise ValidationError({"texto": f"La búsqueda admite hasta {MAX_SEARCH_CHARS} caracteres."})
+    return texto
 
 
 @api_view(["GET"])
