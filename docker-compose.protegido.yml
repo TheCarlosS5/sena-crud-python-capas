@@ -1,0 +1,101 @@
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *runtime
+    image: postgres:16-alpine
+    networks: [datos]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Configura POSTGRES_DB en el archivo .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Configura POSTGRES_USER en el archivo .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en el archivo .env}
+    command: ["postgres", "-c", "max_connections=40", "-c", "statement_timeout=5s", "-c", "lock_timeout=2s"]
+    volumes:
+      - postgres_protegido:/var/lib/postgresql/data
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 80
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    <<: *runtime
+    build: ./backend
+    networks: [api, datos]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:?Configura POSTGRES_DB en el archivo .env}
+      DB_USER: ${POSTGRES_USER:?Configura POSTGRES_USER en el archivo .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Configura POSTGRES_PASSWORD en el archivo .env}
+      API_RATE_WINDOW_SECONDS: ${API_RATE_WINDOW_SECONDS:-60}
+      API_READS_PER_CLIENT: ${API_READS_GLOBAL:-2400}
+      API_WRITES_PER_CLIENT: ${API_WRITES_GLOBAL:-1200}
+      API_READS_GLOBAL: ${API_READS_GLOBAL:-2400}
+      API_WRITES_GLOBAL: ${API_WRITES_GLOBAL:-1200}
+      API_MAX_BODY_BYTES: ${API_MAX_BODY_BYTES:-16384}
+      SECRET_KEY: ${SECRET_KEY:?Configura SECRET_KEY en el archivo .env}
+      DEBUG: "False"
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-127.0.0.1,localhost}
+      DB_CONN_MAX_AGE: "60"
+      PGCONNECT_TIMEOUT: "3"
+    command:
+      - sh
+      - -ec
+      - |
+        python manage.py migrate --noinput
+        python manage.py seed_data
+        exec waitress-serve --listen=0.0.0.0:8000 --threads=8 --connection-limit=32 --backlog=32 --channel-timeout=10 --max-request-header-size=8192 --max-request-body-size=16385 config.wsgi:application
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+      start_period: 45s
+
+  gateway:
+    <<: *runtime
+    build: ./front-end
+    networks: [entrada, api]
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8000}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/origen.js:/usr/share/nginx/html/js/api/origen.js:ro
+    cpus: 1.0
+    mem_limit: 128m
+    pids_limit: 32
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+networks:
+  entrada:
+  api:
+    internal: true
+  datos:
+    internal: true
+
+volumes:
+  postgres_protegido:
