@@ -1,0 +1,302 @@
+.app-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  transition: grid-template-columns var(--md-sys-motion-expressive-default-spatial-duration) var(--md-sys-motion-expressive-default-spatial);
+}
+
+.app-shell.is-rail-collapsed {
+  grid-template-columns: 92px minmax(0, 1fr);
+}
+
+.mobile-topbar {
+  display: none;
+}
+
+.scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.42);
+  z-index: 45;
+  opacity: 0;
+  transition: opacity var(--md-sys-motion-expressive-default-effects-duration) var(--md-sys-motion-expressive-default-effects);
+}
+
+.scrim.is-visible {
+  display: block;
+  opacity: 1;
+}
+
+/* M3E Navigation Rail */
+.nav-rail {
+  background-color: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  padding: 20px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-x: hidden;
+  transition: padding var(--md-sys-motion-expressive-default-spatial-duration) var(--md-sys-motion-expressive-default-spatial),
+    background-color var(--md-sys-motion-expressive-default-effects-duration) var(--md-sys-motion-expressive-default-effects);
+}
+
+.nav-rail-top {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.rail-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rail-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brand-title {
+  font-family: var(--md-sys-typescale-font-family-brand);
+  font-size: var(--md-sys-typescale-title-medium-size);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--md-sys-color-on-surface);
+  white-space: nowrap;
+}
+
+.brand-sub {
+  font-size: 11px;
+  color: var(--md-sys-color-on-surface-variant);
+  white-space: nowrap;
+}
+
+.nav-rail .rail-close-btn {
+  display: none;
+  margin-left: auto;
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nav-rail-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.nav-rail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rail-divider {
+  height: 1px;
+  background-color: var(--md-sys-color-outline-variant);
+  margin: 4px 8px;
+  opacity: 0.7;
+}
+
+/* Collapsed rail adaptations */
+.app-shell.is-rail-collapsed .nav-rail {
+  padding: 20px 10px;
+  align-items: center;
+}
+
+.app-shell.is-rail-collapsed .rail-header {
+  justify-content: center;
+}
+
+.app-shell.is-rail-collapsed .rail-brand,
+.app-shell.is-rail-collapsed .fab-label,
+.app-shell.is-rail-collapsed .server-text,
+.app-shell.is-rail-collapsed .sync-label {
+  display: none;
+}
+
+.app-shell.is-rail-collapsed .m3-fab-extended {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--md-sys-shape-corner-large-increased);
+  margin: 0 auto;
+}
+
+.app-shell.is-rail-collapsed .rail-sync-btn {
+  width: 48px;
+  min-width: 48px;
+  padding: 0;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.app-shell.is-rail-collapsed .server-pill {
+  justify-content: center;
+}
+
+/* Workspace */
+.workspace {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.top-app-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workspace-title {
+  font-family: var(--md-sys-typescale-font-family-brand);
+  font-size: var(--md-sys-typescale-headline-medium-size);
+  line-height: var(--md-sys-typescale-headline-medium-line);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--md-sys-color-on-surface);
+}
+
+.workspace-desc {
+  font-size: var(--md-sys-typescale-body-medium-size);
+  color: var(--md-sys-color-on-surface-variant);
+  max-width: 65ch;
+}
+
+.top-bar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.m3-fab-mobile {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  .workspace {
+    padding: 20px;
+  }
+}
+
+@media (max-width: 960px) {
+  .app-shell,
+  .app-shell.is-rail-collapsed {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background-color: var(--md-sys-color-surface-container-low);
+    color: var(--md-sys-color-on-surface);
+    padding: 8px 14px;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  }
+
+  .mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mobile-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Modal Expanded Navigation Rail on compact screens */
+  .nav-rail {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 288px;
+    z-index: 55;
+    border-radius: 0 var(--md-sys-shape-corner-extra-large) var(--md-sys-shape-corner-extra-large) 0;
+    transform: translateX(-105%);
+    transition: transform var(--md-sys-motion-expressive-default-spatial-duration) var(--md-sys-motion-expressive-default-spatial);
+    box-shadow: var(--md-sys-elevation-3);
+  }
+
+  .nav-rail.is-open {
+    transform: translateX(0);
+  }
+
+  .nav-rail .rail-close-btn {
+    display: inline-flex;
+  }
+
+  #btn-rail-toggle,
+  #btn-theme-toggle {
+    display: none;
+  }
+
+  .workspace {
+    padding: 16px;
+    padding-bottom: 96px;
+  }
+
+  .m3-fab-mobile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    width: 56px;
+    height: 56px;
+    border: none;
+    border-radius: var(--md-sys-shape-corner-large-increased);
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+    box-shadow: var(--md-sys-elevation-3);
+    z-index: 35;
+    transition: transform var(--md-sys-motion-expressive-fast-spatial-duration) var(--md-sys-motion-expressive-fast-spatial),
+      border-radius var(--md-sys-motion-expressive-fast-spatial-duration) var(--md-sys-motion-expressive-fast-spatial);
+  }
+
+  .m3-fab-mobile:active {
+    transform: scale(0.94);
+    border-radius: var(--md-sys-shape-corner-medium);
+  }
+}

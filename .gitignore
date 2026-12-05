@@ -1,0 +1,20 @@
+# Variables de entorno (nunca subir a Git)
+.env
+*.env.local
+
+# Entornos virtuales y cache de Python
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*.sqlite3
+
+# Node / compilados / logs / IDE
+node_modules/
+target/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
