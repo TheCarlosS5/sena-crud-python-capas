@@ -4,7 +4,37 @@ Aplicación para registrar, buscar, editar y eliminar aprendices y programas de 
 
 [Versión en Java](https://github.com/TheCarlosS5/sena-crud-capas)
 
-[Inicio local](#inicio-local) · [API REST](#api-rest) · [Validaciones](#validaciones) · [Límites de peticiones](#límites-de-peticiones) · [Pruebas](#pruebas) · [Arquitectura](#arquitectura)
+[Modo protegido](#modo-protegido) · [Inicio local](#inicio-local) · [API REST](#api-rest) · [Validaciones](#validaciones) · [Límites de peticiones](#límites-de-peticiones) · [Pruebas](#pruebas) · [Arquitectura](#arquitectura)
+
+## Modo protegido
+
+Para una evaluación de resistencia HTTP, levanta este stack desde la raíz del repositorio. Construye las imágenes con el código actual y publica únicamente Nginx. El cliente web y la API usan el mismo origen. Django con Waitress y PostgreSQL se comunican por redes internas de Docker. El modo protegido usa un volumen separado de la base de desarrollo. [Compose protegido](./docker-compose.protegido.yml)
+
+Con `.env` preparado, ejecuta estos comandos.
+
+```bash
+docker compose -f docker-compose.protegido.yml up -d --build --wait
+docker compose -f docker-compose.protegido.yml ps
+curl -i http://127.0.0.1:8000/health
+```
+
+Abre [http://127.0.0.1:8000](http://127.0.0.1:8000) para usar el cliente. En PowerShell, usa `curl.exe`. Si el puerto está ocupado por el backend de desarrollo, detenlo o define otro `GATEWAY_PORT` en `.env`. `GATEWAY_BIND` se configura por defecto en `127.0.0.1`. Si la evaluación se realiza desde otro equipo de la misma red, configura la IP de esa interfaz en `GATEWAY_BIND`. Añade también el nombre o la IP de acceso a `ALLOWED_HOSTS`. Para detener el stack y conservar sus datos, usa `docker compose -f docker-compose.protegido.yml down`.
+
+| Control | Límite del punto de entrada |
+|---|---|
+| Ritmo sostenido de tráfico | 20 solicitudes/s por IP y 60 solicitudes/s en total. |
+| Ritmo sostenido de la API | 5 solicitudes/s por IP para `/api` y `/health`. Las escrituras en `/api` también tienen un límite de 2 solicitudes/s por IP. |
+| Concurrencia | 12 solicitudes activas por IP, 64 en total y 24 conexiones activas hacia el backend. |
+| Tamaños | Cuerpos de hasta 16 KiB y búferes de cabecera y URL acotados. |
+| Esperas | 5 s para leer cabeceras, 5 s de inactividad durante el envío del cuerpo y 8 s entre lecturas desde el backend. |
+| PostgreSQL | 40 conexiones, 5 s por sentencia y 2 s de espera por bloqueos. |
+| Recursos | Límites de CPU, memoria y procesos por contenedor. Cada servicio rota sus registros de Docker. |
+
+Nginx admite ráfagas cortas para que la carga de la interfaz sea fluida. Al alcanzar un límite devuelve `429` con `Retry-After`. Devuelve `413` para cuerpos que exceden el máximo y `503` si el backend está temporalmente indisponible. La cuota global de la aplicación sigue activa dentro de Docker. Nginx usa la IP de la conexión y elimina las cabeceras de reenvío recibidas antes de pasar la solicitud al backend. [Configuración de Nginx](./deploy/nginx.conf)
+
+Con el modo protegido en una instancia local de pruebas, ejecuta `python deploy/verificar.py --puerto 8000`. La comprobación valida el sitio, la salud de la API, el rechazo de un cuerpo demasiado grande y la recuperación después de un `429`. [Comprobación local](./deploy/verificar.py)
+
+Para revisar el estado y los rechazos en los registros, usa `docker compose -f docker-compose.protegido.yml logs gateway`. La limitación de conexiones de Nginx cuenta peticiones una vez recibida la cabecera completa. Las cabeceras incompletas tienen su propio tiempo de espera. Si el tráfico llega a saturar el enlace antes de Nginx, la mitigación de ese volumen se aplica aguas arriba. [Límites de frecuencia](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) · [Límites de conexiones](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)
 
 ## Inicio local
 
@@ -213,6 +243,8 @@ En Linux o macOS usa `.venv/bin/python` para ambos comandos. Django crea una bas
 La suite cubre ambos recursos, la búsqueda, los límites de campos, las actualizaciones parciales y los errores HTTP. Las pruebas de límites cubren cuotas, solicitudes simultáneas, tamaño del cuerpo y el encabezado `Retry-After`. La suite también comprueba la unicidad del correo en PostgreSQL y el acceso del cliente web local por CORS.
 
 ### Carga HTTP
+
+Esta prueba mide el funcionamiento del CRUD con cuotas elevadas en una instancia desechable. Para la evaluación de las defensas de entrada, usa el modo protegido.
 
 En una terminal nueva de PowerShell, crea un PostgreSQL desechable y espera a que `pg_isready` muestre `accepting connections`.
 

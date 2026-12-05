@@ -1,4 +1,5 @@
-const API_ORIGIN = "http://localhost:8000";
+import { API_ORIGIN } from "./origen.js";
+
 const API_BASE = `${API_ORIGIN}/api`;
 
 const DEFAULT_STATUS_TEXT = {
@@ -10,6 +11,7 @@ const DEFAULT_STATUS_TEXT = {
   413: "Content Too Large",
   429: "Too Many Requests",
   500: "Internal Server Error",
+  503: "Service Unavailable",
 };
 
 export class HttpError extends Error {
@@ -41,7 +43,7 @@ async function request(path, options = {}) {
     const problem = await response.json().catch(() => null);
     const reason = typeof problem?.message === "string" ? " · " + problem.message : "";
     const retryAfter = response.headers.get("Retry-After") || "";
-    const wait = response.status === 429 && /^[0-9]+$/.test(retryAfter)
+    const wait = (response.status === 429 || response.status === 503) && /^[0-9]+$/.test(retryAfter)
       ? " Espera " + retryAfter + " s antes de volver a intentar."
       : "";
     throw new HttpError({
