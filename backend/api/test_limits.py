@@ -1,10 +1,11 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from django.test import SimpleTestCase, override_settings
+from django.http import HttpResponse
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from rest_framework.test import APITestCase
 
-from .limits import ApiRateLimiter
+from .limits import ApiLimitsMiddleware, ApiRateLimiter
 from .tests import APRENDICES, PROGRAMA, PROGRAMAS
 
 TEST_LIMITS = {
@@ -13,6 +14,9 @@ TEST_LIMITS = {
     "writes_per_client": 1,
     "reads_global": 3,
     "writes_global": 2,
+    "health_per_client": 1,
+    "health_global": 2,
+    "max_in_flight": 1,
 }
 
 
@@ -20,22 +24,44 @@ class ApiRateLimiterTest(SimpleTestCase):
     def test_reinicio_de_la_ventana_y_redondeo_de_la_espera(self):
         now = [0]
         limiter = ApiRateLimiter(TEST_LIMITS, clock=lambda: now[0])
-        self.assertEqual(limiter.retry_after("a", write=True), 0)
-        self.assertEqual(limiter.retry_after("a", write=True), 60)
+        self.assertEqual(limiter.retry_after("a", "writes"), 0)
+        self.assertEqual(limiter.retry_after("a", "writes"), 60)
         now[0] = 59.5
-        self.assertEqual(limiter.retry_after("a", write=True), 1)
+        self.assertEqual(limiter.retry_after("a", "writes"), 1)
         now[0] = 60
-        self.assertEqual(limiter.retry_after("a", write=True), 0)
+        self.assertEqual(limiter.retry_after("a", "writes"), 0)
 
     def test_escrituras_simultaneas_respetan_la_cuota(self):
         limiter = ApiRateLimiter({**TEST_LIMITS, "writes_per_client": 5, "writes_global": 10})
         with ThreadPoolExecutor(max_workers=8) as pool:
-            resultados = list(pool.map(lambda _: limiter.retry_after("a", write=True), range(32)))
+            resultados = list(pool.map(lambda _: limiter.retry_after("a", "writes"), range(32)))
         self.assertEqual(resultados.count(0), 5)
 
 
 @override_settings(API_LIMITS=TEST_LIMITS, DATA_UPLOAD_MAX_MEMORY_SIZE=512)
 class ApiLimitsEndpointsTest(APITestCase):
+    def test_rechaza_falta_de_cupo_y_libera_tras_un_error(self):
+        factory = RequestFactory()
+
+        def downstream(request):
+            if request.path_info == APRENDICES:
+                raise RuntimeError("Prueba")
+            return HttpResponse("ok")
+
+        middleware = ApiLimitsMiddleware(downstream)
+        self.assertTrue(middleware.active.acquire(blocking=False))
+        try:
+            respuesta = middleware(factory.get(PROGRAMAS, REMOTE_ADDR="192.0.2.10"))
+            self.assertEqual(respuesta.status_code, 503)
+            self.assertEqual(respuesta["Retry-After"], "1")
+            self.assertEqual(middleware(factory.get("/health")).status_code, 200)
+        finally:
+            middleware.active.release()
+
+        with self.assertRaises(RuntimeError):
+            middleware(factory.get(APRENDICES, REMOTE_ADDR="192.0.2.11"))
+        self.assertEqual(middleware(factory.get(PROGRAMAS, REMOTE_ADDR="192.0.2.12")).status_code, 200)
+
     def test_cuotas_por_cliente_globales_y_por_metodo(self):
         a = {"REMOTE_ADDR": "192.0.2.10"}
         b = {"REMOTE_ADDR": "192.0.2.11"}
@@ -59,6 +85,9 @@ class ApiLimitsEndpointsTest(APITestCase):
         self.assertEqual(self.client.post(PROGRAMAS, {}, format="json", **b).status_code, 400)
         self.assertEqual(self.client.post(PROGRAMAS, {}, format="json", **c).status_code, 429)
         self.assertEqual(self.client.get("/health", **a).status_code, 200)
+        self.assertEqual(self.client.get("/health", **a).status_code, 429)
+        self.assertEqual(self.client.get("/health", **b).status_code, 200)
+        self.assertEqual(self.client.get("/health", **c).status_code, 429)
         self.assertEqual(
             self.client.options(
                 PROGRAMAS, **a, HTTP_ORIGIN="http://localhost:5501",

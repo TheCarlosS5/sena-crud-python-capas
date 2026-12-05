@@ -3,7 +3,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, OperationalError, connection, transaction
 from django.utils.timezone import localdate
 from rest_framework.test import APITestCase
 
@@ -245,6 +245,53 @@ class ApiEndpointsTest(APITestCase):
             response = self.client.delete(ruta)
             self.assertEqual(response.status_code, 405)
             self.assertIn("GET", response["Allow"])
+
+    def test_postgres_tiene_limites_y_la_api_devuelve_503_si_falla(self):
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW statement_timeout")
+            self.assertEqual(cursor.fetchone()[0], "5s")
+            cursor.execute("SHOW lock_timeout")
+            self.assertEqual(cursor.fetchone()[0], "2s")
+
+        with patch("api.views.Programa.objects.all", side_effect=OperationalError("detalle privado")):
+            respuesta = self.client.get(PROGRAMAS)
+        self.assertEqual(respuesta.status_code, 503)
+        self.assertEqual(respuesta["Retry-After"], "1")
+        self.assertNotIn("detalle privado", respuesta.data["message"])
+
+    def test_pagina_listados_y_busquedas_con_limites_estrictos(self):
+        Programa.objects.bulk_create([
+            Programa(**{**PROGRAMA, "nombre": "Programa de prueba", "codigo": str(1000 + i)})
+            for i in range(1, 103)
+        ])
+        Aprendiz.objects.bulk_create([
+            Aprendiz(
+                documento=str(99000 + i), nombres="Lucía", apellidos="Prueba",
+                correo=f"persona{i}@example.com", telefono="3000000001",
+                fecha_nacimiento=APRENDIZ["fechaNacimiento"], ciudad="Neiva",
+            )
+            for i in range(1, 103)
+        ])
+        for ruta in (APRENDICES, PROGRAMAS):
+            with self.subTest(ruta=ruta):
+                primera = self.client.get(ruta, HTTP_ORIGIN="http://localhost:5501")
+                self.assertEqual(len(primera.data), 100)
+                siguiente = primera["X-Siguiente-Id"]
+                self.assertEqual(siguiente, str(primera.data[-1]["id"]))
+                self.assertIn("x-siguiente-id", primera["Access-Control-Expose-Headers"].lower())
+                segunda = self.client.get(ruta, {"despuesDe": siguiente})
+                self.assertEqual(len(segunda.data), 2)
+                self.assertGreater(segunda.data[0]["id"], int(siguiente))
+                self.assertNotIn("X-Siguiente-Id", segunda)
+
+                buscar = self.client.get(ruta + "/buscar", {
+                    "texto": "prueba", "limite": "1", "despuesDe": siguiente,
+                })
+                self.assertEqual(len(buscar.data), 1)
+                self.assertEqual(buscar.data[0]["id"], segunda.data[0]["id"])
+                self.assertEqual(buscar["X-Siguiente-Id"], str(buscar.data[0]["id"]))
+                self.assert_error_campo(self.client.get(ruta, {"limite": "101"}), "limite")
+                self.assert_error_campo(self.client.get(ruta, {"despuesDe": "-1"}), "despuesDe")
 
     def test_cors_para_el_frontend_local(self):
         response = self.client.options(

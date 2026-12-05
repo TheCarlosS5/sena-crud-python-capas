@@ -69,6 +69,10 @@ DATABASES = {
         "PORT": os.getenv("DB_PORT", "5434"),
         "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "0")),
         "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {
+            "connect_timeout": 3,
+            "options": "-c statement_timeout=5000 -c lock_timeout=2000",
+        },
     }
 }
 
@@ -85,7 +89,7 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
     r"^http://127\.0\.0\.1:\d+$",
 ]
 CORS_ALLOW_ALL_ORIGINS = False
-CORS_EXPOSE_HEADERS = ["Retry-After"]
+CORS_EXPOSE_HEADERS = ["Retry-After", "X-Siguiente-Id"]
 
 def limite_positivo(nombre, predeterminado):
     value = int(os.getenv(nombre, predeterminado))
@@ -100,6 +104,9 @@ API_LIMITS = {
     "writes_per_client": limite_positivo("API_WRITES_PER_CLIENT", 120),
     "reads_global": limite_positivo("API_READS_GLOBAL", 2400),
     "writes_global": limite_positivo("API_WRITES_GLOBAL", 1200),
+    "health_per_client": limite_positivo("API_HEALTH_PER_CLIENT", 60),
+    "health_global": limite_positivo("API_HEALTH_GLOBAL", 120),
+    "max_in_flight": limite_positivo("API_MAX_IN_FLIGHT", 24),
 }
 DATA_UPLOAD_MAX_MEMORY_SIZE = limite_positivo("API_MAX_BODY_BYTES", 16384)
 

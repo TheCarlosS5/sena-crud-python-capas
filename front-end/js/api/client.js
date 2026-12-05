@@ -64,6 +64,7 @@ async function request(path, options = {}) {
 
   return {
     data,
+    nextId: response.headers.get("X-Siguiente-Id"),
     http: {
       status: response.status,
       statusText,
@@ -71,6 +72,28 @@ async function request(path, options = {}) {
       url: `/${path}`,
     },
   };
+}
+
+async function readPages(path, params = {}) {
+  const query = new URLSearchParams(params);
+  const records = [];
+  let lastId = 0n;
+  let http;
+  while (true) {
+    const suffix = query.size ? "?" + query : "";
+    const page = await request(path + suffix);
+    http ||= page.http;
+    records.push(...page.data);
+
+    const next = page.nextId;
+    if (next === null) return { data: records, http };
+
+    if (!/^[0-9]{1,19}$/.test(next) || BigInt(next) <= lastId) {
+      throw new Error("La API devolvió un cursor inválido.");
+    }
+    lastId = BigInt(next);
+    query.set("despuesDe", next);
+  }
 }
 
 export const apiClient = {
@@ -81,10 +104,10 @@ export const apiClient = {
     }));
   },
   list(resource) {
-    return request(resource);
+    return readPages(resource);
   },
   search(resource, texto) {
-    return request(`${resource}/buscar?texto=${encodeURIComponent(texto)}`);
+    return readPages(`${resource}/buscar`, { texto });
   },
   getById(resource, id) {
     return request(`${resource}/${encodeURIComponent(id)}`);

@@ -1,6 +1,6 @@
 import logging
 
-from django.db import IntegrityError
+from django.db import IntegrityError, OperationalError
 from rest_framework import exceptions, status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
@@ -15,6 +15,13 @@ UNIQUE_FIELDS = {
 
 
 def custom_exception_handler(exc, context):
+    if isinstance(exc, OperationalError):
+        return Response(
+            {"message": "La base de datos está temporalmente ocupada o sin conexión."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Retry-After": "1", "Cache-Control": "no-store"},
+        )
+
     if isinstance(exc, IntegrityError) and getattr(exc.__cause__, "sqlstate", None) == "23505":
         constraint = exc.__cause__.diag.constraint_name
         if constraint in UNIQUE_FIELDS:
